@@ -1,0 +1,45 @@
+name: Publish verified Daft rotation distributions
+on:
+  workflow_dispatch:
+    inputs:
+      publish_verified:
+        description: Publish the already-qualified 0.2.0 distributions
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  publish_verified:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified && github.repository == 'alejandro-soto-franco/daft-rotation'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: pypi
+    steps:
+      - name: Admit exactly the qualified release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v0.2.0
+          commit=590e3746346da2234dfd47a556ed6c88ea5b176f
+          test "$(gh api repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag} --jq .object.type)" = commit
+          test "$(gh api repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag} --jq .object.sha)" = "$commit"
+          mkdir dist
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir dist \
+            --pattern 'daft_rotation-0.2.0-cp310-cp310-manylinux_2_28_x86_64.whl' \
+            --pattern 'daft_rotation-0.2.0-cp311-cp311-manylinux_2_28_x86_64.whl' \
+            --pattern 'daft_rotation-0.2.0-cp312-cp312-manylinux_2_28_x86_64.whl' \
+            --pattern 'daft_rotation-0.2.0.tar.gz'
+          cd dist
+          sha256sum -c <<'SUMS'
+          1fbd707df56ed0724ffb8b943fc934aac300054e92c8f75165a1d6b0527dca38  daft_rotation-0.2.0-cp310-cp310-manylinux_2_28_x86_64.whl
+          8a4a4cac27d6a7baac2ffa41334ff3642b0eeee3cc006f6528a7b0574fdeac0b  daft_rotation-0.2.0-cp311-cp311-manylinux_2_28_x86_64.whl
+          a250f1c71d90d1dec55b6ffbfc21af653a5ffd7b89074c955937f0265fcac7b4  daft_rotation-0.2.0-cp312-cp312-manylinux_2_28_x86_64.whl
+          10103aa92c069f834040cfdde55bd447d914a95c79225cf3769179dac1e58e28  daft_rotation-0.2.0.tar.gz
+          SUMS
+          test "$(find . -maxdepth 1 -type f | wc -l)" = 4
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
