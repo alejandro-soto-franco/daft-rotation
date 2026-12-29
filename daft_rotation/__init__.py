@@ -54,7 +54,7 @@ def quat(expr: Expression, order: QuatOrder) -> Expression:
     """Declares a quaternion column's component order.
 
     Attaches the convention to the column's dtype, so downstream calls need not
-    repeat it and a mismatched pair is rejected rather than silently composed.
+    repeat it and conflicting explicit declarations are rejected. A mixed-order pair is interpreted independently.
 
     This is a cast, not a kernel: it reinterprets the column's type and does not
     touch the values. The storage remains ``FixedSizeList[Float64, 4]``, so
@@ -105,14 +105,14 @@ def matrix_to_quat(matrix: Expression, *, order: QuatOrder) -> Expression:
 def rotation_geodesic_angle(left: Expression, right: Expression) -> Expression:
     """Angle in radians of the relative rotation between two 3x3 rotation matrices.
 
-    Computes ``arccos((trace(A @ B.T) - 1) / 2)``, the geodesic distance on SO(3),
+    Uses the trace and antisymmetric part of ``A @ B.T`` in an atan2 formula, the geodesic distance on SO(3),
     which lies in ``[0, pi]``. This is the bi-invariant Riemannian metric, so it is
     symmetric and unchanged by rotating both arguments.
 
     Both arguments are tested for membership in ``SO(3)``, since the angle is only
     defined between rotations: a row where either is not a rotation produces null
-    rather than a plausible angle. Rounding is absorbed by clamping the cosine
-    into ``[-1, 1]``.
+    rather than a plausible angle. The atan2 formulation resolves small rotations
+    without the loss of significance of arccos near the endpoints.
 
     Applied to consecutive frames of a trajectory, it measures how much a body
     turned between them.

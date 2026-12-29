@@ -40,7 +40,7 @@ impl QuatOrder {
 }
 
 fn norm3(v: [f64; 3]) -> f64 {
-    dot3(v, v).sqrt()
+    v[0].hypot(v[1]).hypot(v[2])
 }
 
 fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -64,16 +64,30 @@ fn add3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-/// Normalize a quaternion. `None` when the norm is zero or non-finite.
-pub(crate) fn normalize(q: [f64; 4]) -> Option<[f64; 4]> {
-    let n = q.iter().map(|c| c * c).sum::<f64>().sqrt();
-    (n.is_finite() && n > 0.0).then(|| q.map(|c| c / n))
+/// Scale by the maximum component before computing a norm. This avoids
+/// overflow/underflow in squaring finite nonzero projective coordinates.
+fn scaled<const N: usize>(v: [f64; N]) -> Option<([f64; N], f64)> {
+    if !v.iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    let scale = v.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    (scale > 0.0).then(|| (v.map(|x| x / scale), scale))
 }
 
-/// Quaternion inverse, `conjugate / |q|^2`. `None` when the norm is zero.
+/// Normalize any finite, nonzero quaternion.
+pub(crate) fn normalize(q: [f64; 4]) -> Option<[f64; 4]> {
+    let (q, _) = scaled(q)?;
+    let n = q.iter().map(|c| c * c).sum::<f64>().sqrt();
+    Some(q.map(|c| c / n))
+}
+
+/// Quaternion inverse, conjugate / norm squared; null if its components
+/// cannot be represented as finite f64.
 pub(crate) fn inverse(q: [f64; 4]) -> Option<[f64; 4]> {
-    let n2 = q.iter().map(|c| c * c).sum::<f64>();
-    (n2.is_finite() && n2 > 0.0).then(|| [q[0] / n2, -q[1] / n2, -q[2] / n2, -q[3] / n2])
+    let ([w, x, y, z], scale) = scaled(q)?;
+    let n2 = w * w + x * x + y * y + z * z;
+    let result = [w, -x, -y, -z].map(|c| (c / n2) / scale);
+    result.iter().all(|c| c.is_finite()).then_some(result)
 }
 
 /// Hamilton product `a * b`, applying `b` first when acting on vectors.
@@ -93,9 +107,14 @@ pub(crate) fn multiply(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
 pub(crate) fn rotate(q: [f64; 4], v: [f64; 3]) -> Option<[f64; 3]> {
     let [w, x, y, z] = normalize(q)?;
     let u = [x, y, z];
-    // v + 2 * (u x (u x v + w * v)), the rotation of a vector by a unit quaternion.
-    let inner = add3(cross(u, v), scale(w, v));
-    Some(add3(v, scale(2.0, cross(u, inner))))
+    if v.iter().all(|c| *c == 0.0) {
+        return Some(v);
+    }
+    let (scaled_v, v_scale) = scaled(v)?;
+    // Scale v as well, so intermediate cross products need not overflow.
+    let inner = add3(cross(u, scaled_v), scale(w, scaled_v));
+    let result = scale(v_scale, add3(scaled_v, scale(2.0, cross(u, inner))));
+    result.iter().all(|c| c.is_finite()).then_some(result)
 }
 
 /// Rotation matrix of a quaternion, row-major. The quaternion is normalized first.
@@ -135,6 +154,9 @@ const TOL: f64 = 1e-6;
 /// `[[1, 5, 0], [5, 1, 0], [0, 0, 1]]` has determinant `-24` and still yields the
 /// identity quaternion, of unit norm.
 pub(crate) fn is_rotation(m: &[f64]) -> bool {
+    if m.len() != 9 {
+        return false;
+    }
     let col = |j: usize| [m[j], m[3 + j], m[6 + j]];
     let (c0, c1, c2) = (col(0), col(1), col(2));
 
@@ -161,7 +183,10 @@ pub(crate) fn is_rotation(m: &[f64]) -> bool {
 /// Branching on the largest diagonal term keeps the divisor away from zero, which
 /// the naive trace formula does not do for rotations near a half turn.
 pub(crate) fn mat_to_quat(m: [f64; 9]) -> Option<[f64; 4]> {
-    is_rotation(&m).then(|| shepperd(m))
+    if !is_rotation(&m) {
+        return None;
+    }
+    normalize(shepperd(m))
 }
 
 fn shepperd(m: [f64; 9]) -> [f64; 4] {
@@ -191,27 +216,22 @@ fn shepperd(m: [f64; 9]) -> [f64; 4] {
 /// is their cross product, so the result always has determinant `+1`. `None` when
 /// they are parallel or either is zero, which determines no rotation.
 pub(crate) fn rot6d_to_mat(r: &[f64]) -> Option<[f64; 9]> {
-    let a1 = [r[0], r[1], r[2]];
-    let a2 = [r[3], r[4], r[5]];
-
-    let n1 = norm3(a1);
-    if !(n1.is_finite() && n1 > 0.0) {
+    if r.len() != 6 {
         return None;
     }
-    let c1 = a1.map(|c| c / n1);
-
-    let proj = dot3(c1, a2);
-    let u = [
-        proj.mul_add(-c1[0], a2[0]),
-        proj.mul_add(-c1[1], a2[1]),
-        proj.mul_add(-c1[2], a2[2]),
-    ];
-    let n2 = norm3(u);
-    if !(n2.is_finite() && n2 > 0.0) {
+    let (a1, _) = scaled([r[0], r[1], r[2]])?;
+    let (a2, _) = scaled([r[3], r[4], r[5]])?;
+    let c1 = scale(1.0 / norm3(a1), a1);
+    let a2 = scale(1.0 / norm3(a2), a2);
+    // Cross-product construction avoids normalizing a nearly parallel
+    // Gram-Schmidt residual that consists entirely of rounding error.
+    let normal = cross(c1, a2);
+    let sine = norm3(normal);
+    if sine <= 64.0 * f64::EPSILON {
         return None;
     }
-    let c2 = u.map(|c| c / n2);
-    let c3 = cross(c1, c2);
+    let c3 = scale(1.0 / sine, normal);
+    let c2 = cross(c3, c1);
 
     // Columns c1, c2, c3 laid out row-major.
     Some([
@@ -221,26 +241,150 @@ pub(crate) fn rot6d_to_mat(r: &[f64]) -> Option<[f64; 9]> {
     ])
 }
 
-/// Geodesic distance between two rotations, in radians on `[0, pi]`:
-/// `arccos((tr(A B^T) - 1) / 2)`, the angle of the relative rotation `A B^T`.
-///
-/// The angle is only defined between rotations, so an argument outside `SO(3)`
-/// gives `None`. Range-checking the cosine would not be enough: a non-rotation can
-/// land it inside `[-1, 1]`, where the formula reports a plausible angle. Rounding
-/// can push it a hair outside for genuine rotations, which the clamp absorbs.
+/// Relative SO(3) rotation angle in [0, pi]. atan2 combines the
+/// antisymmetric part (sine) with the trace (cosine), retaining very small
+/// angles that acos rounds to zero and resolving both sides near pi.
 pub(crate) fn geodesic_angle(a: &[f64], b: &[f64]) -> Option<f64> {
     if !(is_rotation(a) && is_rotation(b)) {
         return None;
     }
-    // tr(A B^T) is the elementwise inner product of A and B.
-    let trace: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
-    let cos = 0.5 * (trace - 1.0);
-    Some(cos.clamp(-1.0, 1.0).acos())
+    let rel: [f64; 9] = std::array::from_fn(|k| {
+        let (i, j) = (k / 3, k % 3);
+        dot3(
+            [a[3 * i], a[3 * i + 1], a[3 * i + 2]],
+            [b[3 * j], b[3 * j + 1], b[3 * j + 2]],
+        )
+    });
+    let sin = 0.5 * norm3([rel[7] - rel[5], rel[2] - rel[6], rel[3] - rel[1]]);
+    let cos = 0.5 * (rel[0] + rel[4] + rel[8] - 1.0);
+    Some(sin.atan2(cos))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projective_quaternions_span_finite_exponents() {
+        let baseline = quat_to_mat([1.0, 1.0, 1.0, 1.0]).unwrap();
+        for exponent in -1074..=1023 {
+            // from bits gives exact powers even in the subnormal range.
+            let v = if exponent < -1022 {
+                f64::from_bits(1 << (exponent + 1074))
+            } else {
+                f64::from_bits(((exponent + 1023) as u64) << 52)
+            };
+            let q = [v; 4];
+            assert_eq!(quat_to_mat(q).unwrap(), baseline);
+            assert_eq!(quat_to_mat(q.map(|x| -x)).unwrap(), baseline);
+            if let Some(inv) = inverse(q) {
+                let product = multiply(q, inv);
+                assert!((product[0] - 1.0).abs() < 2e-15, "{exponent}: {product:?}");
+                assert!(product[1..].iter().all(|x| x.abs() < 2e-15));
+            }
+        }
+        assert!(normalize([f64::NAN, 1.0, 0.0, 0.0]).is_none());
+        assert!(inverse([f64::from_bits(1), 0.0, 0.0, 0.0]).is_none());
+    }
+
+    #[test]
+    fn rejects_roundoff_only_sixd_frames_and_accepts_scaled_frames() {
+        for exponent in -1000..=1000 {
+            let a = 2.0_f64.powi(exponent);
+            assert!(rot6d_to_mat(&[a, a, a, a, a, a]).is_none());
+            let matrix = rot6d_to_mat(&[a, a, 0.0, 0.0, a, a]).unwrap();
+            assert!(is_rotation(&matrix));
+        }
+        assert!(rot6d_to_mat(&[1.0, 0.0, 0.0, 1.0, 1e-18, 0.0]).is_none());
+    }
+
+    #[test]
+    fn geodesic_resolves_small_and_near_pi_angles() {
+        let identity = quat_to_mat([1.0, 0.0, 0.0, 0.0]).unwrap();
+        for exponent in -14..=-1 {
+            let theta = 10.0_f64.powi(exponent);
+            for expected in [theta, std::f64::consts::PI - theta] {
+                let (s, c) = (expected / 2.0).sin_cos();
+                let m = quat_to_mat([c, 0.0, 0.0, s]).unwrap();
+                let actual = geodesic_angle(&m, &identity).unwrap();
+                assert!((actual - expected).abs() < 2e-15);
+                if expected < 0.1 {
+                    assert!((actual / expected - 1.0).abs() < 2e-15);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tarskian_exact_small_integer_quaternion_witness() {
+        use tarskian::{Op, Program};
+        let product = Program::checked(vec![Op::A, Op::B, Op::Mul]).unwrap();
+        let checked_product = |a: i64, b: i64| {
+            let v = product.eval(a.unsigned_abs(), b.unsigned_abs()).unwrap() as i64;
+            if (a < 0) != (b < 0) { -v } else { v }
+        };
+        let mut count = 0;
+        for w in -3..=3 {
+            for x in -3..=3 {
+                for y in -3..=3 {
+                    for z in -3..=3 {
+                        if [w, x, y, z] == [0; 4] {
+                            continue;
+                        }
+                        let (xx, yy, zz) = (
+                            checked_product(x, x),
+                            checked_product(y, y),
+                            checked_product(z, z),
+                        );
+                        let (xy, xz, yz) = (
+                            checked_product(x, y),
+                            checked_product(x, z),
+                            checked_product(y, z),
+                        );
+                        let (wx, wy, wz) = (
+                            checked_product(w, x),
+                            checked_product(w, y),
+                            checked_product(w, z),
+                        );
+                        let n = checked_product(w, w) + xx + yy + zz;
+                        let m = [
+                            n - 2 * (yy + zz),
+                            2 * (xy - wz),
+                            2 * (xz + wy),
+                            2 * (xy + wz),
+                            n - 2 * (xx + zz),
+                            2 * (yz - wx),
+                            2 * (xz - wy),
+                            2 * (yz + wx),
+                            n - 2 * (xx + yy),
+                        ];
+                        for i in 0..3 {
+                            for j in 0..3 {
+                                let gram = (0..3)
+                                    .map(|k| checked_product(m[3 * k + i], m[3 * k + j]))
+                                    .sum::<i64>();
+                                assert_eq!(gram, if i == j { checked_product(n, n) } else { 0 });
+                            }
+                        }
+                        let determinant = m[0] * (m[4] * m[8] - m[5] * m[7])
+                            - m[1] * (m[3] * m[8] - m[5] * m[6])
+                            + m[2] * (m[3] * m[7] - m[4] * m[6]);
+                        assert_eq!(determinant, n * n * n);
+                        let got = quat_to_mat([w, x, y, z].map(|v| v as f64)).unwrap();
+                        for (actual, expected) in got.iter().zip(m) {
+                            assert!((*actual - expected as f64 / n as f64).abs() < 2e-15);
+                        }
+                        count += 1;
+                    }
+                }
+            }
+        }
+        println!(
+            "tarskian_integer_quaternions={count}, matrix_entries={}",
+            count * 9
+        );
+        assert_eq!(count, 2400);
+    }
 
     const EPS: f64 = 1e-12;
 

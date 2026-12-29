@@ -120,8 +120,14 @@ mod tests {
 
     #[test]
     fn typed_column_supplies_its_own_order() {
-        assert_eq!(resolve_order(&typed("xyzw"), None).unwrap(), QuatOrder::Xyzw);
-        assert_eq!(resolve_order(&typed("wxyz"), None).unwrap(), QuatOrder::Wxyz);
+        assert_eq!(
+            resolve_order(&typed("xyzw"), None).unwrap(),
+            QuatOrder::Xyzw
+        );
+        assert_eq!(
+            resolve_order(&typed("wxyz"), None).unwrap(),
+            QuatOrder::Wxyz
+        );
     }
 
     #[test]
@@ -179,7 +185,10 @@ mod tests {
     #[test]
     fn extension_name_from_another_library_is_not_ours() {
         let mut md = HashMap::new();
-        md.insert(EXT_NAME_KEY.to_string(), "someone_else.quaternion".to_string());
+        md.insert(
+            EXT_NAME_KEY.to_string(),
+            "someone_else.quaternion".to_string(),
+        );
         md.insert(EXT_META_KEY.to_string(), "xyzw".to_string());
         let foreign = plain().with_metadata(md);
         assert!(!is_quat_ext(&foreign));
@@ -224,14 +233,19 @@ mod tests {
         // QuatOrder::parse lowercases before matching, so upper-case metadata
         // still resolves correctly. This is not a guess: the value is still
         // one of the two known orders, just spelled differently.
-        assert_eq!(resolve_order(&typed("XYZW"), None).unwrap(), QuatOrder::Xyzw);
+        assert_eq!(
+            resolve_order(&typed("XYZW"), None).unwrap(),
+            QuatOrder::Xyzw
+        );
     }
 
     #[test]
     fn metadata_order_matching_is_not_trimmed() {
         // QuatOrder::parse does not trim, so a leading space makes the value
         // unrecognised and must fail closed rather than silently match.
-        let err = resolve_order(&typed(" xyzw"), None).unwrap_err().to_string();
+        let err = resolve_order(&typed(" xyzw"), None)
+            .unwrap_err()
+            .to_string();
         assert!(err.contains(" xyzw"), "{err}");
     }
 

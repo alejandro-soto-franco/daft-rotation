@@ -3,13 +3,20 @@
 [package]
 name = "daft-rotation"
 edition = "2024"
-version = "0.1.0"
+license = "MIT"
+repository = "https://github.com/alejandro-soto-franco/daft-rotation"
+description = "Native quaternion and SO(3) expressions for Daft"
+rust-version = "1.98"
+version = "0.2.0"
 
 [lib]
 name = "daft_rotation"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-daft-ext = {path = "../daft/src/daft-ext", features = ["arrow-57"]}
-arrow-array = {version = "57.1.0", features = ["chrono-tz"]}
-arrow-schema = "57.1.0"
+daft-ext = {version = "=0.1.1", features = ["arrow-57"]}
+arrow-array = {version = "=57.3.1", features = ["chrono-tz", "ffi"]}
+arrow-schema = {version = "=57.3.1", features = ["ffi"]}
+
+[dev-dependencies]
+tarskian = "=0.1.0-alpha.1"

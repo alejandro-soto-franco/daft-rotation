@@ -1,0 +1,61 @@
+name: Qualified native extension
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.98.1 fmt --all -- --check
+      - run: cargo +1.98.1 test --locked
+      - run: cargo +1.98.1 clippy --locked --all-targets -- -D warnings
+  wheel:
+    runs-on: ubuntu-latest
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    env:
+      CARGO_BUILD_JOBS: "3"
+      CARGO_INCREMENTAL: "0"
+      SOURCE_DATE_EPOCH: "1798500000"
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [cp310-cp310, cp311-cp311, cp312-cp312]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          curl -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain 1.98.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build wheel and audit the actual native binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=/opt/python/${{ matrix.python }}/bin/python
+          "$PY" -m pip install setuptools==84.2.1 setuptools-rust==1.14.0 wheel==0.48.0 auditwheel
+          "$PY" setup.py bdist_wheel --dist-dir dist
+          auditwheel show dist/*.whl
+          auditwheel repair --plat manylinux_2_28_x86_64 -w wheelhouse dist/*.whl
+          sha256sum wheelhouse/*.whl
+      - name: Install exact wheel in a clean host environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          PY=/opt/python/${{ matrix.python }}/bin/python
+          "$PY" -m venv /tmp/replay
+          /tmp/replay/bin/python -m pip install wheelhouse/*.whl pytest numpy
+          cp -r tests /tmp/replay-tests
+          cd /tmp
+          /tmp/replay/bin/python -c 'import daft_rotation,daft; print(daft.__version__,daft_rotation.__file__)'
+          /tmp/replay/bin/python -m pytest -q /tmp/replay-tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daft-rotation-${{ matrix.python }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error

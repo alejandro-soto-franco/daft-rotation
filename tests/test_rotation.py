@@ -135,3 +135,27 @@ def test_quat_rotate_needs_an_order_for_a_plain_column(sess):
     )
     with pytest.raises(Exception, match="infer_quat_order"):
         df.select(quat_rotate(df["q"], df["v"])).collect()
+
+
+def test_scale_invariant_and_degenerate_extreme_frames(sess):
+    q = [[1e-300]*4, [1e300]*4, [-1e300]*4]
+    f = daft.from_pydict({"q": q}).select(daft.col("q").cast(daft.DataType.fixed_size_list(daft.DataType.float64(), 4)))
+    f = f.select(quat(f["q"], "wxyz"))
+    out = f.select(quat_to_matrix(f["q"])).to_pydict()["q"]
+    for m in out:
+        assert np.array_equal(np.asarray(m), np.asarray(out[0]))
+    rows = [[1.,1.,1.,1.,1.,1.], [1e300,1e300,0.,0.,1e300,1e300], [1.,0.,0.,1.,1e-18,0.]]
+    r = daft.from_pydict({"r":rows}).select(daft.col("r").cast(daft.DataType.fixed_size_list(daft.DataType.float64(),6)))
+    values=r.select(rot6d_to_matrix(r["r"])).to_pydict()["r"]
+    assert values[0] is None and values[2] is None
+    m=np.asarray(values[1])
+    assert np.allclose(m.T@m,np.eye(3),atol=1e-14) and abs(np.linalg.det(m)-1)<1e-14
+
+
+def test_geodesic_resolves_nanoradian(sess):
+    theta=1e-12
+    c,s=math.cos(theta),math.sin(theta)
+    q=daft.from_pydict({"a":[[c,-s,0,s,c,0,0,0,1]],"b":[IDENTITY]})
+    q=q.select(q["a"].cast(MAT3),q["b"].cast(MAT3))
+    out=q.select(rotation_geodesic_angle(q["a"],q["b"])).to_pydict()["a"][0]
+    assert out == pytest.approx(theta,rel=1e-12,abs=1e-24)

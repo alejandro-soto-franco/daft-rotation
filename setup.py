@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from setuptools import find_packages, setup
-from setuptools_rust import Binding, RustExtension
+from setuptools_rust import Binding, RustExtension, Strip
 
 setup(
     packages=find_packages(),
@@ -12,7 +12,8 @@ setup(
             "daft_rotation.libdaft_rotation",
             path="Cargo.toml",
             binding=Binding.NoBinding,
-            strip=True,
+            strip=Strip.All,
+            cargo_manifest_args=["--locked"],
         )
     ],
 )

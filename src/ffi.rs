@@ -18,6 +18,36 @@ use arrow_array::{
 use arrow_schema::{DataType, Field};
 use daft_ext::prelude::{DaftError, DaftResult};
 
+use arrow_array::ffi::{FFI_ArrowArray, FFI_ArrowSchema, from_ffi, to_ffi};
+/// Convert the SDK's owned Arrow C-data handles using arrow-rs 57.
+use daft_ext::prelude::{ArrowData, ArrowSchema};
+
+pub(crate) fn import_field(schema: &ArrowSchema) -> DaftResult<Field> {
+    Field::try_from(schema).map_err(|e| DaftError::TypeError(e.to_string()))
+}
+pub(crate) fn export_field(field: &Field) -> DaftResult<ArrowSchema> {
+    ArrowSchema::try_from(field).map_err(|e| DaftError::TypeError(e.to_string()))
+}
+pub(crate) fn import_array(data: ArrowData) -> DaftResult<ArrayRef> {
+    let array: FFI_ArrowArray = data.array.into();
+    let schema: FFI_ArrowSchema = data.schema.into();
+    // SAFETY: the SDK transfers an owned, matching Arrow C Data Interface
+    // pair from the Daft host; the conversion consumes the array and retains
+    // its release callback. No foreign buffer pointer is recovered manually.
+    let result =
+        unsafe { from_ffi(array, &schema) }.map_err(|e| DaftError::RuntimeError(e.to_string()))?;
+    Ok(arrow_array::make_array(result))
+}
+pub(crate) fn export_array(array: ArrayRef, name: &str) -> DaftResult<ArrowData> {
+    let schema = export_field(&Field::new(name, array.data_type().clone(), true))?;
+    let (array, _) =
+        to_ffi(&array.to_data()).map_err(|e| DaftError::RuntimeError(e.to_string()))?;
+    Ok(ArrowData {
+        array: array.into(),
+        schema,
+    })
+}
+
 /// Read-only view over a fixed-size list column of `Float64`, by row.
 pub(crate) struct FixedRows<'a> {
     array: &'a FixedSizeListArray,
@@ -112,7 +142,11 @@ pub(crate) fn quat_storage() -> DataType {
 /// A length-1 argument broadcasts against a longer one, matching how Daft
 /// treats a literal. Any other disagreement is an error.
 pub(crate) fn broadcast_len(lens: &[usize], what: &str) -> DaftResult<usize> {
-    let n = lens.iter().copied().max().unwrap_or(0);
+    let n = lens
+        .iter()
+        .copied()
+        .find(|&l| l != 1)
+        .unwrap_or(if lens.is_empty() { 0 } else { 1 });
     for &l in lens {
         if l != n && l != 1 {
             return Err(DaftError::RuntimeError(format!(
@@ -199,6 +233,12 @@ pub(crate) fn append_row(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn empty_array_and_scalar_broadcast_to_empty() {
+        assert_eq!(super::broadcast_len(&[0, 1], "test").unwrap(), 0);
+        assert_eq!(super::broadcast_len(&[1, 0], "test").unwrap(), 0);
+        assert!(super::broadcast_len(&[0, 2], "test").is_err());
+    }
     use super::*;
 
     /// Lengths that are neither equal nor 1 must error, not silently truncate.

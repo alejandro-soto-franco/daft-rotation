@@ -1,21 +1,20 @@
 [build-system]
-requires = ["setuptools", "setuptools-rust"]
+requires = ["setuptools==84.2.1", "setuptools-rust==1.14.0", "wheel==0.48.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "daft-rotation"
-version = "0.1.0"
+version = "0.2.0"
 description = "Quaternion, 6D, and SO(3) rotation expressions for Daft"
 authors = [{name = "Alejandro Soto Franco", email = "sotofranco.eng@gmail.com"}]
-license = {text = "MIT"}
+license = "MIT"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["daft"]
+dependencies = ["daft==0.7.26"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Rust",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
@@ -25,10 +24,7 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/alejandrosotofranco/daft-rotation"
+Repository = "https://github.com/alejandro-soto-franco/daft-rotation"
 
 [project.optional-dependencies]
 test = ["pytest", "numpy"]
-
-[tool.uv.sources]
-daft = {path = "../daft", editable = true}

@@ -5,10 +5,13 @@ use arrow_array::{
     builder::{FixedSizeListBuilder, Float64Builder},
 };
 use arrow_schema::Field;
-use daft_ext::prelude::{ArrowData, ArrowSchema, DaftError, DaftResult, DaftScalarFunction, export_array, export_field, import_array, import_field};
+use daft_ext::prelude::{ArrowData, ArrowSchema, DaftError, DaftResult, DaftScalarFunction};
 
 use crate::{
-    ffi::{FixedRows, float64_field, quat_storage, tensor3x3_field, vec3_storage},
+    ffi::{
+        FixedRows, export_array, export_field, float64_field, import_array, import_field,
+        quat_storage, tensor3x3_field, vec3_storage,
+    },
     math::{self, QuatOrder},
     order::{quat_field, resolve_order},
 };
@@ -81,7 +84,11 @@ impl DaftScalarFunction for MatrixToQuat {
     }
 
     fn call(&self, args: Vec<ArrowData>) -> DaftResult<ArrowData> {
-        let m = import_array(args.into_iter().next().expect("arity checked in return_field"))?;
+        let m = import_array(
+            args.into_iter()
+                .next()
+                .expect("arity checked in return_field"),
+        )?;
         let rows = FixedRows::new(&m, 9, "matrix_to_quat")?;
 
         let mut builder = FixedSizeListBuilder::new(Float64Builder::new(), 4);
@@ -189,7 +196,8 @@ impl DaftScalarFunction for QuatMultiply {
         let mut builder = FixedSizeListBuilder::new(Float64Builder::new(), 4);
         for i in 0..n {
             let product = match (ar.get_broadcast(i), br.get_broadcast(i)) {
-                (Some(x), Some(y)) => Some(math::multiply(a_order.read(&x), b_order.read(&y))),
+                (Some(x), Some(y)) => Some(math::multiply(a_order.read(&x), b_order.read(&y)))
+                    .filter(|p| p.iter().all(|v| v.is_finite())),
                 _ => None,
             };
             // Output carries the left argument's convention.
@@ -218,7 +226,11 @@ impl DaftScalarFunction for Rot6dToMatrix {
     }
 
     fn call(&self, args: Vec<ArrowData>) -> DaftResult<ArrowData> {
-        let r = import_array(args.into_iter().next().expect("arity checked in return_field"))?;
+        let r = import_array(
+            args.into_iter()
+                .next()
+                .expect("arity checked in return_field"),
+        )?;
         let rows = FixedRows::new(&r, 6, "rot6d_to_matrix")?;
 
         let mut builder = FixedSizeListBuilder::new(Float64Builder::new(), 9);
@@ -255,14 +267,19 @@ impl DaftScalarFunction for QuatToMatrix {
     }
 
     fn call(&self, args: Vec<ArrowData>) -> DaftResult<ArrowData> {
-        let data = args.into_iter().next().expect("arity checked in return_field");
+        let data = args
+            .into_iter()
+            .next()
+            .expect("arity checked in return_field");
         let order = resolve_order(&import_field(&data.schema)?, self.0)?;
         let q = import_array(data)?;
         let rows = FixedRows::new(&q, 4, "quat_to_matrix")?;
 
         let mut builder = FixedSizeListBuilder::new(Float64Builder::new(), 9);
         for i in 0..rows.len() {
-            let m = rows.get(i).and_then(|raw| math::quat_to_mat(order.read(&raw)));
+            let m = rows
+                .get(i)
+                .and_then(|raw| math::quat_to_mat(order.read(&raw)));
             crate::ffi::append_row(&mut builder, m, 9);
         }
         export_array(Arc::new(builder.finish()), "quat_to_matrix")

@@ -8,16 +8,26 @@ Rotations are the most common non-scalar quantity in robot trajectory, camera ex
 
 ## Install
 
-Currently, this package builds only against a local Daft checkout, and it must be a **sibling directory** of `daft-rotation`: `Cargo.toml` depends on `../daft/src/daft-ext` and `pyproject.toml`'s `[tool.uv.sources]` depends on `../daft`, both relative paths.
+This release uses the published Daft extension SDK 0.1.1 and is qualified against Daft 0.7.26. It no longer requires a sibling Daft source checkout. Native extensions remain experimental, so the host is pinned deliberately rather than assuming ABI compatibility with other versions.
+
+Install the qualified wheel from the release page:
 
 ```bash
-git clone https://github.com/eventual-inc/daft.git
-git clone https://github.com/alejandrosotofranco/daft-rotation.git
-cd daft-rotation
-uv sync
+uv pip install ./daft_rotation-0.2.0-*.whl
 ```
 
-Use `uv sync`, not `pip install -e .`: `pyproject.toml` declares `dependencies = ["daft"]`, a bare PyPI requirement, and the `[tool.uv.sources]` entry that redirects it to the sibling checkout is a uv-only override that plain `pip` never reads. Under `pip install -e .`, `daft` resolves from PyPI instead. PyPI's Python API then runs against a cdylib compiled against `../daft/src/daft-ext`, and the two versions mismatch. `uv sync` honours `[tool.uv.sources]` and installs the sibling `../daft` editable; `daft` and `daft-rotation` are then siblings under the same parent directory. This is necessary because the published `daft-ext` SDK has not yet stabilised its API and lacks the prelude helpers and the `daft_extension` macro this crate depends on. Once the extension system reaches stability, standard `pip install daft-rotation` will work.
+For a source build, install Rust 1.98 and use:
+
+```bash
+git clone https://github.com/alejandro-soto-franco/daft-rotation.git
+cd daft-rotation
+uv venv
+uv pip install '.[test]'
+uv run --no-project pytest
+cargo test --locked
+```
+
+The mathematical kernel handles scale-extreme finite quaternion coordinates, rejects unresolved nearly parallel 6D frames, and evaluates rotation distances using an endpoint-stable atan2 formula. The component-order contract remains explicit.
 
 ## Example
 
