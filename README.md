@@ -27,7 +27,7 @@ uv run --no-project pytest
 cargo test --locked
 ```
 
-The mathematical kernel handles scale-extreme finite quaternion coordinates, rejects unresolved nearly parallel 6D frames, and evaluates rotation distances using an endpoint-stable atan2 formula. The component-order contract remains explicit.
+The mathematical kernel handles scale-extreme finite quaternion coordinates, rejects ill-conditioned 6D frames (sine of separation ≤ sqrt(f64 epsilon)) and re-orthogonalizes admitted frames, and evaluates rotation distances using an endpoint-stable atan2 formula. The component-order contract remains explicit.
 
 ## Example
 

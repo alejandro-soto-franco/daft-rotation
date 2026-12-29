@@ -159,3 +159,24 @@ def test_geodesic_resolves_nanoradian(sess):
     q=q.select(q["a"].cast(MAT3),q["b"].cast(MAT3))
     out=q.select(rotation_geodesic_angle(q["a"],q["b"])).to_pydict()["a"][0]
     assert out == pytest.approx(theta,rel=1e-12,abs=1e-24)
+
+
+def test_near_parallel_nonaxis_frame_conditioning(sess):
+    rng = np.random.default_rng(314159)
+    a = rng.normal(size=(4000,3))
+    b = a + 1e-13*rng.normal(size=(4000,3))
+    well = a + 1e-5*rng.normal(size=(4000,3))
+    rows = np.concatenate((np.column_stack((a,b)), np.column_stack((a,well))))
+    frame = daft.from_pydict({"r": rows.tolist()})
+    frame = frame.select(frame["r"].cast(daft.DataType.fixed_size_list(daft.DataType.float64(),6)))
+    out=frame.select(rot6d_to_matrix(frame["r"])).to_pydict()["r"]
+    assert all(m is None for m in out[:4000])
+    admitted=0
+    for matrix in out[4000:]:
+        if matrix is None:
+            continue
+        admitted+=1
+        m=np.asarray(matrix)
+        assert np.max(np.abs(m.T @ m-np.eye(3)))<2e-15
+        assert abs(np.linalg.det(m)-1)<2e-15
+    assert admitted>=3990

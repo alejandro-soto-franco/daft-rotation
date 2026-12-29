@@ -227,18 +227,23 @@ pub(crate) fn rot6d_to_mat(r: &[f64]) -> Option<[f64; 9]> {
     // Gram-Schmidt residual that consists entirely of rounding error.
     let normal = cross(c1, a2);
     let sine = norm3(normal);
-    if sine <= 64.0 * f64::EPSILON {
+    // Below sqrt(epsilon), angular conditioning magnifies f64 input
+    // rounding beyond the resolution this API offers. Fail closed.
+    if sine <= f64::EPSILON.sqrt() {
         return None;
     }
     let c3 = scale(1.0 / sine, normal);
     let c2 = cross(c3, c1);
+    let c2 = scale(1.0 / norm3(c2), c2);
+    let c3 = cross(c1, c2);
 
     // Columns c1, c2, c3 laid out row-major.
-    Some([
+    let result = [
         c1[0], c2[0], c3[0], //
         c1[1], c2[1], c3[1], //
         c1[2], c2[2], c3[2],
-    ])
+    ];
+    is_rotation(&result).then_some(result)
 }
 
 /// Relative SO(3) rotation angle in [0, pi]. atan2 combines the
@@ -296,6 +301,31 @@ mod tests {
             assert!(is_rotation(&matrix));
         }
         assert!(rot6d_to_mat(&[1.0, 0.0, 0.0, 1.0, 1e-18, 0.0]).is_none());
+    }
+
+    #[test]
+    fn rejects_ill_conditioned_general_frames_and_reorthogonalizes_admitted() {
+        let old_invalid = [
+            -0.7344280746968657,
+            0.9024216231792002,
+            -0.2632766051403162,
+            -0.7344280746967894,
+            0.9024216231793843,
+            -0.26327660514015394,
+        ];
+        assert!(rot6d_to_mat(&old_invalid).is_none());
+        for e in -15..=-2 {
+            let d = 10.0_f64.powi(e);
+            let v = [1.0, 2.0, 3.0, 1.0 + d, 2.0 - d, 3.0 + d];
+            if let Some(m) = rot6d_to_mat(&v) {
+                assert!(is_rotation(&m));
+                let c1 = [m[0], m[3], m[6]];
+                let c2 = [m[1], m[4], m[7]];
+                assert!(dot3(c1, c2).abs() < 2e-15);
+            } else {
+                assert!(d < 1e-6);
+            }
+        }
     }
 
     #[test]
