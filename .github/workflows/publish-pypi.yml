@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   publish_verified:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified && github.repository == 'alejandro-soto-franco/daft-rotation'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_verified && github.repository == 'alejandro-soto-franco/daft-rotation'
     runs-on: ubuntu-latest
     permissions:
       contents: read
