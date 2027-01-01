@@ -1,0 +1,44 @@
+% pdflatex quaternion.tex
+% pdftocairo -png -singlefile -r 300 quaternion.pdf quaternion
+\documentclass[12pt,tikz]{standalone}
+\usetikzlibrary{arrows.meta,calc}
+\definecolor{Blue}{HTML}{2F5D9E}
+\definecolor{Orange}{HTML}{BE5320}
+\definecolor{Teal}{HTML}{127970}
+\definecolor{Grid}{HTML}{DEE5EB}
+\begin{document}
+\begin{tikzpicture}[x=1pt,y=1pt,line cap=round,line join=round,
+  every node/.style={text=black,inner sep=1pt},
+  vec/.style={-{Stealth[length=6pt,width=5pt]},line width=1.6pt},
+  dot/.style={circle,draw=white,fill=black,line width=.8pt,inner sep=2.4pt}]
+\fill[white] (0,0) rectangle (320,222);
+\node[font=\large\bfseries] at (160,205) {One array describes two different rotations};
+\node at (160,179) {$(0,0,s,s)$\quad with $s=1/\sqrt{2}$};
+\foreach \dx/\order in {80/xyzw,240/wxyz}{
+  \node at (\dx,155) {$\mathrm{\order}$};
+  \begin{scope}[shift={(\dx,85)},x={(44pt,-8pt)},y={(-19pt,-27pt)},z={(0pt,45pt)}]
+    \draw[-Stealth] (-1,0,0)--(1.15,0,0) node[right=3pt] {$x$};
+    \draw[-Stealth] (0,-1,0)--(0,1.15,0) node[below left=1pt] {$y$};
+    \draw[-Stealth] (0,0,-.6)--(0,0,1.1) node[above=2pt] {$z$};
+    \draw[vec,Blue] (0,0,0)--(1,0,0);
+    \ifnum\dx=80
+      \fill[Orange!9,fill opacity=.15] (0,0,0)--(1,0,0)
+          --plot[domain=0:90,samples=32] ({cos(\x)},{sin(\x)},0)--cycle;
+      \draw[Orange,densely dashed,line width=1pt]
+          plot[domain=0:90,samples=32] ({cos(\x)},{sin(\x)},0);
+      \draw[vec,Orange] (0,0,0)--(0,1,0);
+    \else
+      % Rodrigues rotation about (0,s,s) sends x to minus x.
+      \fill[Orange!9,fill opacity=.15] (0,0,0)--(1,0,0)
+        --plot[domain=0:180,samples=45] ({cos(\x)},{sin(\x)/sqrt(2)},{-sin(\x)/sqrt(2)})--cycle;
+      \draw[Orange,densely dashed,line width=1pt]
+        plot[domain=0:180,samples=45] ({cos(\x)},{sin(\x)/sqrt(2)},{-sin(\x)/sqrt(2)});
+      \draw[vec,Orange] (0,0,0)--(-1,0,0);
+    \fi
+    \fill (0,0,0) circle (1.9pt);
+  \end{scope}
+}
+\node at (80,14) {$90^\circ\qquad e_x\mapsto e_y$};
+\node at (240,14) {$180^\circ\qquad e_x\mapsto -e_x$};
+\end{tikzpicture}
+\end{document}

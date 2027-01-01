@@ -1,16 +1,20 @@
 # daft-rotation
 
-Native quaternion, 6D, and SO(3) rotation expressions for the Daft query engine.
+![Daft · SO(3)](https://img.shields.io/badge/Daft-SO%283%29-365987?style=flat-square)
 
-## Motivation
+A column of four numbers leaves the position of the scalar quaternion component ambiguous. `daft-rotation` records the order in the column type. You can compose, invert and compare rotations in Daft expressions without a Python UDF.
 
-Rotations are the most common non-scalar quantity in robot trajectory, camera extrinsic, and hand-joint-orientation datasets. Daft stores them as columns of floats without semantics. This extension operates on them natively. Composing, inverting, and comparing rotations needs no Python user-defined function.
+[Install](#install) · [Example](#example) · [Status](#status)
+
+<img src="docs/readme/quaternion.png" width="610" alt="The second quaternion in the example rotates the x direction to y in xyzw order. Reading the same entries in wxyz order reverses x.">
+
+The dashed arcs trace the rotation of the blue input vector. The orange arrows show the two possible outputs. [Figure source](docs/readme/quaternion.tex)
 
 ## Install
 
-This release uses the published Daft extension SDK 0.1.1 and is qualified against Daft 0.7.26. It no longer requires a sibling Daft source checkout. Native extensions remain experimental, so the host is pinned deliberately rather than assuming ABI compatibility with other versions.
+Use Daft 0.7.26 with extension SDK 0.1.1. The native extension API is experimental and other host versions may have a different ABI.
 
-Install the qualified wheel from the release page:
+Download the wheel from the [release page](https://github.com/alejandro-soto-franco/daft-rotation/releases) and install it locally.
 
 ```bash
 uv pip install ./daft_rotation-0.2.0-*.whl
@@ -27,7 +31,7 @@ uv run --no-project pytest
 cargo test --locked
 ```
 
-The mathematical kernel handles scale-extreme finite quaternion coordinates, rejects ill-conditioned 6D frames (sine of separation ≤ sqrt(f64 epsilon)) and re-orthogonalizes admitted frames, and evaluates rotation distances using an endpoint-stable atan2 formula. The component-order contract remains explicit.
+The mathematical kernel handles scale-extreme finite quaternion coordinates, rejects ill-conditioned 6D frames (sine of separation ≤ sqrt(f64 epsilon)) and re-orthogonalises admitted frames, and evaluates rotation distances using an endpoint-stable atan2 formula. The component-order contract remains explicit.
 
 ## Example
 
@@ -132,17 +136,15 @@ The library reports the evidence, never decides. You then declare it explicitly.
 
 ## API
 
-| Function | Purpose |
-|----------|---------|
-| `quat(col, order)` | Declare a column's component order by casting to an extension dtype. |
-| `infer_quat_order(df, col, n=1000)` | Inspect a column and return evidence for its likely convention. |
-| `matrix_to_quat(m, *, order)` | Convert a 3×3 rotation matrix to a quaternion. |
-| `quat_multiply(a, b, *, order=None)` | Hamilton product (quaternion composition). |
-| `quat_inverse(q, *, order=None)` | Quaternion inverse (rotation undo). |
-| `quat_to_matrix(q, *, order=None)` | Convert a quaternion to a 3×3 rotation matrix. |
-| `quat_rotate(q, v, *, order=None)` | Rotate a 3-vector by a quaternion. |
-| `rot6d_to_matrix(r)` | Convert 6D rotation representation to a 3×3 matrix. |
-| `rotation_geodesic_angle(a, b)` | Angle (radians) of relative rotation between two 3×3 matrices. |
+- `quat(col, order)` · Declare a column's component order by casting to an extension dtype.
+- `infer_quat_order(df, col, n=1000)` · Inspect a column and return evidence for its likely convention.
+- `matrix_to_quat(m, *, order)` · Convert a 3×3 rotation matrix to a quaternion.
+- `quat_multiply(a, b, *, order=None)` · Hamilton product (quaternion composition).
+- `quat_inverse(q, *, order=None)` · Quaternion inverse (rotation undo).
+- `quat_to_matrix(q, *, order=None)` · Convert a quaternion to a 3×3 rotation matrix.
+- `quat_rotate(q, v, *, order=None)` · Rotate a 3-vector by a quaternion.
+- `rot6d_to_matrix(r)` · Convert 6D rotation representation to a 3×3 matrix.
+- `rotation_geodesic_angle(a, b)` · Angle (radians) of relative rotation between two 3×3 matrices.
 
 The `order` parameter is optional for `quat_multiply`, `quat_inverse`, `quat_to_matrix`, and `quat_rotate`: pass `None` (default) to read the convention from the column's dtype, or a string to override. For `matrix_to_quat`, and for a plain (untyped) column passed to any of the four, `order` is required.
 
